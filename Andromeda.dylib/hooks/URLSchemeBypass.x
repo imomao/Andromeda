@@ -175,10 +175,10 @@
     return NO;
 }
 
-- (BOOL)_isCaptured {
-    if(isCallerTweak()) return %orig;
-    return NO;
-}
+// Do not hook the private `_isCaptured` selector here: on iOS 16 it is not in
+// UIScreen's method cache, so resolving it during this dyld constructor can
+// trigger +[UIScreen initialize] and deadlock inside UIKit. The public
+// `isCaptured` hook above is enough for screen-recording detection checks.
 
 %end
 
