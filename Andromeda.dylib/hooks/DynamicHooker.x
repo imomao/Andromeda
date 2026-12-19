@@ -73,9 +73,6 @@ static void scanAndHookDetectionClasses(void) {
             || [selStr containsString:@"isDeviceRooted"]
             || [selStr containsString:@"isCompromised"]
             || [selStr containsString:@"isDeviceCompromised"]
-            || [selStr containsString:@"isDeviceSafe"]
-            || [selStr containsString:@"isSafeEnvironment"]
-            || [selStr containsString:@"isInsecureEnvironment"]
             || [selStr containsString:@"isTampered"]
             || [selStr containsString:@"isDebuggerPresent"]
             || [selStr containsString:@"hasSuspiciousLibraries"]
@@ -93,15 +90,6 @@ static void scanAndHookDetectionClasses(void) {
             || [selStr containsString:@"checkBundleIntegrity"]
             || [selStr containsString:@"checkDeviceSecurity"]
             || [selStr containsString:@"evaluateDevice"]
-            || [selStr containsString:@"isDeviceTrusted"]
-            || [selStr containsString:@"isDeviceBanned"]
-            || [selStr containsString:@"isDeviceFlagged"]
-            || [selStr containsString:@"isBanned"]
-            || [selStr containsString:@"isShadowBanned"]
-            || [selStr containsString:@"isSuspended"]
-            || [selStr containsString:@"isBlocked"]
-            || [selStr containsString:@"hasBannedDevice"]
-            || [selStr containsString:@"isDeviceBlacklisted"]
             || [selStr containsString:@"amIJailbroken"]
             || [selStr containsString:@"amIReverseEngineered"]
             || [selStr containsString:@"amIDebugged"]
@@ -125,14 +113,6 @@ static void scanAndHookDetectionClasses(void) {
                     || [selStr containsString:@"isSubstituteLoaded"]
                     || [selStr containsString:@"hasInjectedDynamicLibraries"]
                     || [selStr containsString:@"isEmulator"]
-                    || [selStr containsString:@"isDeviceBanned"]
-                    || [selStr containsString:@"isDeviceFlagged"]
-                    || [selStr containsString:@"isBanned"]
-                    || [selStr containsString:@"isShadowBanned"]
-                    || [selStr containsString:@"isSuspended"]
-                    || [selStr containsString:@"isBlocked"]
-                    || [selStr containsString:@"hasBannedDevice"]
-                    || [selStr containsString:@"isDeviceBlacklisted"]
                     || [selStr containsString:@"amIJailbroken"]
                     || [selStr containsString:@"amIReverseEngineered"]
                     || [selStr containsString:@"amIDebugged"]
@@ -161,56 +141,23 @@ static void scanAndHookDetectionClasses(void) {
 // ============================================================================
 
 void andromeda_hook_DynamicHooker(void) {
+    if(!andromeda_prefEnabled(@"Hook_DynamicHooker")) return;
     NSLog(@"[Andromeda] DynamicHooker: Initializing...");
 
     // Initialiser les mots-clés de détection
     detectionKeywords = @[
-        @"Security",
         @"Jailbreak",
         @"Jailbroken",
-        @"Integrity",
-        @"DeviceCheck",
-        @"DeviceInfo",
+        @"IOSSecuritySuite",
+        @"DTTJailbreakDetection",
+        @"Freerasp",
+        @"DeviceIntegrity",
         @"AppIntegrity",
-        @"AntiTamper",
+        @"IntegrityCheck",
         @"RuntimeSecurity",
-        @"Fingerprint",
-        @"Attestation",
-        @"Compromise",
-        @"Rooted",
-        @"Debugged",
-        @"Emulator",
-        @"ReverseEngineer",
-        @"Hooked",
-        @"Substrate",
-        @"Substitute",
-        @"Shadow",
-        @"Bypass",
-        @"Protected",
-        @"Secure",
-        @"Verifier",
-        @"Authenticity",
-        @"Tamper",
-        @"Shield",
-        @"Guard",
-        @"Defender",
-        @"Sentinel",
-        @"Monitor",
-        @"Inspector",
-        @"Detector",
-        @"Checker",
-        @"Validator",
-        @"Evaluator",
-        @"Authenticator",
-        @"Protector",
-        @"AntiCheat",
-        @"AntiFraud",
         @"AntiTamper",
-        @"SecurityCheck",
-        @"DeviceSecurity",
-        @"AppSecurity",
-        @"PlatformSecurity",
-        @"SystemSecurity"
+        @"JailBrokenJudge",
+        @"JailbreakDetection"
     ];
 
     // Scanner et hooker

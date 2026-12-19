@@ -4,10 +4,15 @@ static void* (*orig_dlopen)(const char*, int) = NULL;
 static void* (*orig_dlsym)(void*, const char*) = NULL;
 static int (*orig_dlclose)(void*) = NULL;
 static int (*orig_dladdr)(const void*, Dl_info*) = NULL;
-static uint32_t (*orig__dyld_image_count)(void) = NULL;
-static const char* (*orig__dyld_get_image_name)(uint32_t) = NULL;
-static const struct mach_header* (*orig__dyld_get_image_header)(uint32_t) = NULL;
-static intptr_t (*orig__dyld_get_image_vmaddr_slide)(uint32_t) = NULL;
+
+static BOOL is_frida_related(const char* value) {
+    if(!value) return NO;
+    return strstr(value, "Frida") || strstr(value, "frida")
+        || strstr(value, "FRIDA") || strstr(value, "cycript")
+        || strstr(value, "Cycript") || strstr(value, "_frida")
+        || strstr(value, "SSLKillSwitch") || strstr(value, "sslkillswitch")
+        || strstr(value, "SSLKiller");
+}
 
 static BOOL is_suspicious_dylib(const char* name) {
     if(!name) return NO;
@@ -27,7 +32,10 @@ static BOOL is_suspicious_dylib(const char* name) {
     || strstr(name, "libellekit") || strstr(name, "SubstrateLoader")
     || strstr(name, "SubstrateInserter") || strstr(name, "substitute-loader")
     || strstr(name, "DynamicLibraries") || strstr(name, "PreferenceBundles")
-    || strstr(name, "PreferenceLoader") || strstr(name, "TweakInject")) {
+    || strstr(name, "PreferenceLoader") || strstr(name, "TweakInject")
+    || strstr(name, "Choicy") || strstr(name, "HideJB")
+    || strstr(name, "vnodebypass") || strstr(name, "kernbypass")
+    || strstr(name, "ABypass") || strstr(name, "Liberty")) {
         return YES;
     }
 
@@ -48,17 +56,24 @@ static BOOL is_suspicious_dylib(const char* name) {
 }
 
 static void* hooked_dlopen(const char* path, int mode) {
-    if(path && is_suspicious_dylib(path)) {
-        DLog(@"Blocked dlopen of: %s", path);
-        return NULL;
+    if(path && !isCallerTweak()) {
+        BOOL dyldEnabled = andromeda_prefEnabled(@"Hook_Dyld");
+        BOOL fridaEnabled = andromeda_prefEnabled(@"Hook_FridaBypass");
+        BOOL blocked = (dyldEnabled && is_suspicious_dylib(path))
+            || (fridaEnabled && is_frida_related(path));
+        if(blocked) {
+            DLog(@"Blocked dlopen of: %s", path);
+            errno = ENOENT;
+            return NULL;
+        }
     }
     return orig_dlopen(path, mode);
 }
 
-static void* hooked_dlsym(void* handle, const char* symbol) {
-    if(isCallerTweak()) return orig_dlsym(handle, symbol);
+static BOOL is_blocked_symbol(const char* symbol) {
+    if(!symbol) return NO;
 
-    if(symbol) {
+    if(andromeda_prefEnabled(@"Hook_SymLookup")) {
         if(strcmp(symbol, "MSHookFunction") == 0
         || strcmp(symbol, "MSHookMessageEx") == 0
         || strcmp(symbol, "MSFindSymbol") == 0
@@ -72,9 +87,32 @@ static void* hooked_dlsym(void* handle, const char* symbol) {
         || strncmp(symbol, "SubHook", 7) == 0
         || strncmp(symbol, "LHHook", 6) == 0
         || strncmp(symbol, "substitute_", 11) == 0) {
-            return NULL;
+            return YES;
         }
     }
+
+    if(andromeda_prefEnabled(@"Hook_FridaBypass") && is_frida_related(symbol)) {
+        return YES;
+    }
+
+    if(andromeda_prefEnabled(@"Hook_Dyld")) {
+        if(strstr(symbol, "Substrate")
+        || strstr(symbol, "substitute")
+        || strstr(symbol, "TweakInject")
+        || strstr(symbol, "SubstrateLoader")
+        || strstr(symbol, "SubstrateInserter")
+        || strstr(symbol, "cycript")
+        || strstr(symbol, "Cycript")) {
+            return YES;
+        }
+    }
+
+    return NO;
+}
+
+static void* hooked_dlsym(void* handle, const char* symbol) {
+    if(isCallerTweak()) return orig_dlsym(handle, symbol);
+    if(is_blocked_symbol(symbol)) return NULL;
     return orig_dlsym(handle, symbol);
 }
 
@@ -96,26 +134,6 @@ static int hooked_dladdr(const void* addr, Dl_info* info) {
         }
     }
     return orig_dladdr(addr, info);
-}
-
-static uint32_t hooked__dyld_image_count(void) {
-    return orig__dyld_image_count();
-}
-
-static const char* hooked__dyld_get_image_name(uint32_t index) {
-    const char* name = orig__dyld_get_image_name(index);
-    if(!isCallerTweak() && name && is_suspicious_dylib(name)) {
-        return "/usr/lib/libobjc.A.dylib";
-    }
-    return name;
-}
-
-static const struct mach_header* hooked__dyld_get_image_header(uint32_t index) {
-    return orig__dyld_get_image_header(index);
-}
-
-static intptr_t hooked__dyld_get_image_vmaddr_slide(uint32_t index) {
-    return orig__dyld_get_image_vmaddr_slide(index);
 }
 
 %hook NSBundle
@@ -168,19 +186,28 @@ static intptr_t hooked__dyld_get_image_vmaddr_slide(uint32_t index) {
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_Dyld")) {
             %init;
         }
     } @catch(NSException *e) {}
 }
 
+// Sole owner of the libdyld/libSystem dynamic-linker hooks. The unsafe
+// _dyld_get_image_* hooks were removed: hiding an image name while keeping its
+// index breaks index-based consumers and made isCallerTweak() recurse.
 void andromeda_hook_Dyld(void) {
-    MSHookFunction((void*)dlopen, (void*)hooked_dlopen, (void**)&orig_dlopen);
-    MSHookFunction((void*)dlsym, (void*)hooked_dlsym, (void**)&orig_dlsym);
-    MSHookFunction((void*)dlclose, (void*)hooked_dlclose, (void**)&orig_dlclose);
-    MSHookFunction((void*)dladdr, (void*)hooked_dladdr, (void**)&orig_dladdr);
-    MSHookFunction((void*)_dyld_image_count, (void*)hooked__dyld_image_count, (void**)&orig__dyld_image_count);
-    MSHookFunction((void*)_dyld_get_image_name, (void*)hooked__dyld_get_image_name, (void**)&orig__dyld_get_image_name);
-    MSHookFunction((void*)_dyld_get_image_header, (void*)hooked__dyld_get_image_header, (void**)&orig__dyld_get_image_header);
-    MSHookFunction((void*)_dyld_get_image_vmaddr_slide, (void*)hooked__dyld_get_image_vmaddr_slide, (void**)&orig__dyld_get_image_vmaddr_slide);
+    BOOL dyldEnabled = andromeda_prefEnabled(@"Hook_Dyld");
+    BOOL fridaEnabled = andromeda_prefEnabled(@"Hook_FridaBypass");
+    BOOL symEnabled = andromeda_prefEnabled(@"Hook_SymLookup");
+
+    if(dyldEnabled || fridaEnabled) {
+        MSHookFunction((void*)dlopen, (void*)hooked_dlopen, (void**)&orig_dlopen);
+    }
+    if(dyldEnabled || fridaEnabled || symEnabled) {
+        MSHookFunction((void*)dlsym, (void*)hooked_dlsym, (void**)&orig_dlsym);
+    }
+    if(dyldEnabled) {
+        MSHookFunction((void*)dlclose, (void*)hooked_dlclose, (void**)&orig_dlclose);
+        MSHookFunction((void*)dladdr, (void*)hooked_dladdr, (void**)&orig_dladdr);
+    }
 }

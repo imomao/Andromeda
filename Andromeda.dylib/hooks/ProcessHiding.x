@@ -1,8 +1,9 @@
 #import "hooks.h"
 
 // ============================================================================
-// ANDROMEDA PROCESS HIDING — Masquage de processus jailbreak
-// Cache les processus frida-server, substrate, etc. de KERN_PROC_ALL
+// ANDROMEDA PROCESS HIDING + SYSCTL ANTI-DEBUG
+// Sole owner of the sysctl hook. It combines KERN_PROC_ALL process filtering
+// (Hook_ProcessHiding) and P_TRACED clearing for KERN_PROC_PID (Hook_AntiDebug).
 // ============================================================================
 
 static int (*orig_sysctl)(int*, u_int, void*, size_t*, void*, size_t) = NULL;
@@ -56,16 +57,33 @@ static BOOL isJBProcess(const char* name) {
 
 static int hooked_sysctl(int* name, u_int namelen, void* oldp, size_t* oldlenp, void* newp, size_t newlen) {
     int result = orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen);
-
+    if(result != 0 || !oldp || !oldlenp || !name) return result;
     if(isCallerTweak()) return result;
-    if(result != 0) return result;
-    if(!oldp || !oldlenp) return result;
 
     size_t elemSize = sizeof(struct kinfo_proc);
     if(elemSize == 0) return result;
 
-    // KERN_PROC_ALL — filter out jailbreak-related processes
-    if(namelen == 2 && name[0] == CTL_KERN && name[1] == KERN_PROC) {
+    // KERN_PROC_PID, pid: clear the traced flag (anti-debug) and hide
+    // jailbreak-related processes when their PID is queried directly.
+    if(namelen >= 4 && name[0] == CTL_KERN && name[1] == KERN_PROC && name[2] == KERN_PROC_PID) {
+        struct kinfo_proc* kp = (struct kinfo_proc*)oldp;
+        if(*oldlenp >= elemSize) {
+            if(andromeda_prefEnabled(@"Hook_AntiDebug") && name[3] == getpid()) {
+                kp->kp_proc.p_flag &= ~P_TRACED;
+            }
+            if(andromeda_prefEnabled(@"Hook_ProcessHiding") && isJBProcess(kp->kp_proc.p_comm)) {
+                memset(oldp, 0, *oldlenp);
+                *oldlenp = 0;
+                errno = ENOENT;
+                return -1;
+            }
+        }
+        return result;
+    }
+
+    // KERN_PROC_ALL: compact the process list, dropping hidden processes.
+    if(namelen == 2 && name[0] == CTL_KERN && name[1] == KERN_PROC
+       && andromeda_prefEnabled(@"Hook_ProcessHiding")) {
         size_t origCount = *oldlenp / elemSize;
         struct kinfo_proc* procs = (struct kinfo_proc*)oldp;
 
@@ -82,23 +100,14 @@ static int hooked_sysctl(int* name, u_int namelen, void* oldp, size_t* oldlenp, 
         *oldlenp = writeIdx * elemSize;
     }
 
-    // KERN_PROC_PID — individual process query
-    if(namelen == 3 && name[0] == CTL_KERN && name[1] == KERN_PROC && name[2] == KERN_PROC_PID) {
-        if(*oldlenp >= elemSize) {
-            struct kinfo_proc* kp = (struct kinfo_proc*)oldp;
-            if(isJBProcess(kp->kp_proc.p_comm)) {
-                memset(oldp, 0, *oldlenp);
-                *oldlenp = 0;
-                return ENOENT;
-            }
-        }
-    }
-
     return result;
 }
 
 void andromeda_hook_ProcessHiding(void) {
-    NSLog(@"[Andromeda] ProcessHiding: Installing process hiding system...");
+    BOOL antiDebugEnabled = andromeda_prefEnabled(@"Hook_AntiDebug");
+    BOOL processHidingEnabled = andromeda_prefEnabled(@"Hook_ProcessHiding");
+    if(!antiDebugEnabled && !processHidingEnabled) return;
+
+    NSLog(@"[Andromeda] ProcessHiding: Installing consolidated sysctl hook...");
     MSHookFunction((void*)sysctl, (void*)hooked_sysctl, (void**)&orig_sysctl);
-    NSLog(@"[Andromeda] ProcessHiding: sysctl hooked");
 }

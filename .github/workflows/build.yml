@@ -40,8 +40,8 @@ jobs:
           Package: com.andromeda.bypass
           Name: Andromeda
           Pre-Depends: dpkg
-          Depends: firmware (>= 15.0), preferenceloader
-          Recommends: mobilesubstrate
+          Depends: firmware (>= 15.0), preferenceloader, ellekit | mobilesubstrate
+          Recommends: com.opa334.altlist
           Suggests: com.opa334.choicy
           Version: 4.1.9
           Architecture: iphoneos-arm64
@@ -58,9 +58,12 @@ jobs:
           echo "[Andromeda] Post-installation setup..."
           mkdir -p /var/mobile/Library/Caches/com.andromeda.bypass
           mkdir -p /var/mobile/Library/Preferences
-          if [ -f /usr/bin/sbreload ]; then
+          if [ -x /var/jb/usr/bin/sbreload ]; then
               echo "[Andromeda] Refreshing SpringBoard..."
-              /usr/bin/sbreload
+              /var/jb/usr/bin/sbreload || true
+          elif [ -x /usr/bin/sbreload ]; then
+              echo "[Andromeda] Refreshing SpringBoard..."
+              /usr/bin/sbreload || true
           fi
           exit 0
           EOF

@@ -182,7 +182,7 @@
     },
     {
       cell = PSSwitchCell;
-      default = 1;
+      default = 0;
       key = "Hook_Syscall";
       get = "readPreferenceValue:";
       set = "setPreferenceValue:specifier:";
@@ -231,7 +231,7 @@
     },
     {
       cell = PSSwitchCell;
-      default = 1;
+      default = 0;
       key = "Hook_DynamicHooker";
       get = "readPreferenceValue:";
       set = "setPreferenceValue:specifier:";

@@ -5,15 +5,8 @@ static char* (*orig_getenv)(const char* name) = NULL;
 static char* hooked_getenv(const char* name) {
     if(isCallerTweak()) return orig_getenv(name);
     if(name) {
-        if(strcmp(name, "DYLD_INSERT_LIBRARIES") == 0
-        || strcmp(name, "DYLD_FORCE_FLAT_NAMESPACE") == 0
-        || strcmp(name, "DYLD_SHARED_REGION") == 0
-        || strcmp(name, "DYLD_SHARED_CACHE_DIR") == 0
-        || strcmp(name, "DYLD_ROOT_PATH") == 0
-        || strcmp(name, "DYLD_LIBRARY_PATH") == 0
-        || strcmp(name, "DYLD_FRAMEWORK_PATH") == 0
-        || strcmp(name, "DYLD_FALLBACK_LIBRARY_PATH") == 0
-        || strcmp(name, "DYLD_FALLBACK_FRAMEWORK_PATH") == 0
+        if(strncmp(name, "DYLD_", 5) == 0
+        || strstr(name, "_MSSafeMode") != NULL
         || strcmp(name, "LD_PRELOAD") == 0
         || strcmp(name, "CYDIA") == 0
         || strcmp(name, "Substrate") == 0
@@ -34,17 +27,13 @@ static char* hooked_getenv(const char* name) {
 }
 
 void andromeda_hook_EnvVars(void) {
+    // Remove suspicious variables from the real environment, but never touch
+    // HOME/USER/SHELL/DYLD_* values that the app or runtime may rely on.
     for(NSString* envvar in [DetectionSignatures suspiciousEnvVars]) {
         unsetenv([envvar UTF8String]);
     }
 
-    setenv("DYLD_INSERT_LIBRARIES", "", 1);
-    setenv("DYLD_FORCE_FLAT_NAMESPACE", "0", 1);
-    setenv("SHELL", "/bin/sh", 1);
-    setenv("HOME", "/var/mobile", 1);
-    setenv("USER", "mobile", 1);
-
     MSHookFunction((void*)getenv, (void*)hooked_getenv, (void**)&orig_getenv);
 
-    DLog(@"Cleaned environment variables");
+    DLog(@"Installed getenv filtering");
 }

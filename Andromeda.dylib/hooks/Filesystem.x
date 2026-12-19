@@ -256,9 +256,19 @@ static int hooked_getattrlist(const char* path, struct attrlist* attrList, void*
     return orig_getattrlist(path, attrList, attrBuf, attrBufSize, options);
 }
 
+static BOOL should_block_proc_file(const char* path) {
+    if(!path || !andromeda_prefEnabled(@"Hook_ProcFiles")) return NO;
+    NSString* p = @(path);
+    if(![p hasPrefix:@"/proc"]) return NO;
+    for(NSString* suspicious in [DetectionSignatures suspiciousProcFiles]) {
+        if([p isEqualToString:suspicious]) return YES;
+    }
+    return NO;
+}
+
 static FILE* hooked_fopen(const char* path, const char* mode) {
     if(isCallerTweak()) return orig_fopen(path, mode);
-    if(path && should_block(path)) {
+    if(path && ((andromeda_prefEnabled(@"Hook_Filesystem") && should_block(path)) || should_block_proc_file(path))) {
         errno = ENOENT;
         return NULL;
     }
@@ -267,7 +277,7 @@ static FILE* hooked_fopen(const char* path, const char* mode) {
 
 static FILE* hooked_freopen(const char* path, const char* mode, FILE* stream) {
     if(isCallerTweak()) return orig_freopen(path, mode, stream);
-    if(path && should_block(path)) {
+    if(path && ((andromeda_prefEnabled(@"Hook_Filesystem") && should_block(path)) || should_block_proc_file(path))) {
         errno = ENOENT;
         return NULL;
     }
@@ -559,6 +569,16 @@ static int hooked_futimes(int fd, const struct timeval times[2]) {
 
 void andromeda_hook_Filesystem(void) {
     @try {
+    BOOL fsEnabled = andromeda_prefEnabled(@"Hook_Filesystem");
+    BOOL procEnabled = andromeda_prefEnabled(@"Hook_ProcFiles");
+    if(!fsEnabled && !procEnabled) return;
+
+    // fopen/freopen are owned here; they serve both filesystem hiding and
+    // /proc filtering. Only the remaining hooks depend solely on Hook_Filesystem.
+    MSHookFunction((void*)fopen, (void*)hooked_fopen, (void**)&orig_fopen);
+    MSHookFunction((void*)freopen, (void*)hooked_freopen, (void**)&orig_freopen);
+    if(!fsEnabled) return;
+
     MSHookFunction((void*)stat, (void*)hooked_stat, (void**)&orig_stat);
     MSHookFunction((void*)lstat, (void*)hooked_lstat, (void**)&orig_lstat);
     MSHookFunction((void*)fstat, (void*)hooked_fstat, (void**)&orig_fstat);
@@ -571,8 +591,6 @@ void andromeda_hook_Filesystem(void) {
     MSHookFunction((void*)faccessat, (void*)hooked_faccessat, (void**)&orig_faccessat);
     MSHookFunction((void*)fstatat, (void*)hooked_fstatat, (void**)&orig_fstatat);
     MSHookFunction((void*)getattrlist, (void*)hooked_getattrlist, (void**)&orig_getattrlist);
-    MSHookFunction((void*)fopen, (void*)hooked_fopen, (void**)&orig_fopen);
-    MSHookFunction((void*)freopen, (void*)hooked_freopen, (void**)&orig_freopen);
     MSHookFunction((void*)readdir, (void*)hooked_readdir, (void**)&orig_readdir);
     MSHookFunction((void*)readdir_r, (void*)hooked_readdir_r, (void**)&orig_readdir_r);
     MSHookFunction((void*)fcntl, (void*)hooked_fcntl, (void**)&orig_fcntl);
@@ -858,7 +876,7 @@ void andromeda_hook_Filesystem(void) {
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_Filesystem")) {
             %init;
         }
     } @catch(NSException *e) {}

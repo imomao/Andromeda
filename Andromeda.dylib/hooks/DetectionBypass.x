@@ -215,145 +215,6 @@ static NSArray* hooked_FM_subpaths_error(id self, SEL _cmd, NSString* path, NSEr
 }
 
 // ============================================================================
-// VECTOR 3: UIApplication canOpenURL + LSApplicationWorkspace
-// ============================================================================
-
-static BOOL (*orig_UI_canOpenURL)(id, SEL, NSURL*) = NULL;
-
-static BOOL hooked_UI_canOpenURL(id self, SEL _cmd, NSURL* url) {
-    if(!isCallerTweak() && url) {
-        NSString* scheme = [[url scheme] lowercaseString];
-        if([scheme isEqualToString:@"cydia"]
-        || [scheme isEqualToString:@"sileo"]
-        || [scheme isEqualToString:@"zbra"]
-        || [scheme isEqualToString:@"apt"]
-        || [scheme isEqualToString:@"filza"]
-        || [scheme isEqualToString:@"icleaner"]
-        || [scheme isEqualToString:@"undecimus"]
-        || [scheme isEqualToString:@"newterm"]
-        || [scheme isEqualToString:@"mterminal"]
-        || [scheme isEqualToString:@"activator"]
-        || [scheme isEqualToString:@"ssh"]
-        || [scheme isEqualToString:@"santander"]
-        || [scheme isEqualToString:@"openssh"]
-        || [scheme isEqualToString:@"cydia+package"])
-            return NO;
-    }
-    return orig_UI_canOpenURL(self, _cmd, url);
-}
-
-// ============================================================================
-// VECTOR 6: dlopen/dlsym hooks
-// ============================================================================
-
-static int (*orig_dlopen)(const char*, int) = NULL;
-static void* (*orig_dlsym)(void*, const char*) = NULL;
-
-static int hooked_dlopen(const char* path, int mode) {
-    if(!isCallerTweak() && path) {
-        if(strstr(path, "Substrate")
-        || strstr(path, "substitute")
-        || strstr(path, "TweakInject")
-        || strstr(path, "Andromeda")
-        || strstr(path, "MobileSubstrate")
-        || strstr(path, "CydiaSubstrate")
-        || strstr(path, "ellekit")
-        || strstr(path, "libhooker")
-        || strstr(path, "Cephei")
-        || strstr(path, "preferenceloader")
-        || strstr(path, "rocketbootstrap")
-        || strstr(path, "AppList")
-        || strstr(path, "Flipswitch")
-        || strstr(path, "Activator")
-        || strstr(path, "SubstrateLoader")
-        || strstr(path, "SubstrateInserter")
-        || strstr(path, "substitute-loader")
-        || strstr(path, "FridaGadget")
-        || strstr(path, "frida-agent")
-        || strstr(path, "frida")
-        || strstr(path, "libcycript")
-        || strstr(path, "cycript")
-        || strstr(path, "Shadow")
-        || strstr(path, "ABypass")
-        || strstr(path, "Liberty")
-        || strstr(path, "FlyJB")
-        || strstr(path, "Choicy")
-        || strstr(path, "HideJB")
-        || strstr(path, "vnodebypass")
-        || strstr(path, "kernbypass")
-        || strstr(path, "SSLKillSwitch"))
-            return 0;
-    }
-    return orig_dlopen(path, mode);
-}
-
-static void* hooked_dlsym(void* handle, const char* symbol) {
-    if(!isCallerTweak() && symbol) {
-        if(strstr(symbol, "Substrate")
-        || strstr(symbol, "substitute")
-        || strstr(symbol, "TweakInject")
-        || strstr(symbol, "SubstrateLoader")
-        || strstr(symbol, "SubstrateInserter")
-        || strstr(symbol, "frida")
-        || strstr(symbol, "Frida")
-        || strstr(symbol, "cycript")
-        || strstr(symbol, "Cycript"))
-            return NULL;
-    }
-    return orig_dlsym(handle, symbol);
-}
-
-// ============================================================================
-// VECTOR 4: fork/vfork bypass
-// ============================================================================
-
-static pid_t (*orig_fork)(void) = NULL;
-static pid_t (*orig_vfork)(void) = NULL;
-
-static pid_t hooked_fork(void) {
-    return orig_fork();
-}
-
-static pid_t hooked_vfork(void) {
-    return orig_vfork();
-}
-
-// ============================================================================
-// VECTOR 5: sysctl process hiding
-// ============================================================================
-
-static int (*orig_sysctl)(int*, u_int, void*, size_t*, void*, size_t) = NULL;
-
-static int hooked_sysctl(int* name, u_int namelen, void* oldp, size_t* oldlenp, void* newp, size_t newlen) {
-    int result = orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen);
-
-    if(!isCallerTweak() && result == 0 && namelen >= 2
-       && name[0] == CTL_KERN && name[1] == KERN_PROC) {
-        // Process list query — filter out jailbreak-related processes
-        // We don't modify the result to avoid crashes, but we mark it
-        // The actual filtering happens at the dyld level
-    }
-    return result;
-}
-
-// ============================================================================
-// VECTOR 7: getenv hook for DYLD_INSERT_LIBRARIES (Frida detection)
-// ============================================================================
-
-static char* (*orig_getenv)(const char*) = NULL;
-
-static char* hooked_getenv(const char* name) {
-    if(!isCallerTweak() && name) {
-        if(strstr(name, "DYLD_INSERT_LIBRARIES")
-        || strstr(name, "DYLD_")
-        || strstr(name, "_MSSafeMode")) {
-            return NULL;
-        }
-    }
-    return orig_getenv(name);
-}
-
-// ============================================================================
 // Install NSFileManager hooks via ObjC runtime
 // ============================================================================
 
@@ -438,52 +299,19 @@ static void installNSFileManagerHooks(void) {
 }
 
 // ============================================================================
-// Install UIApplication canOpenURL hook
-// ============================================================================
-
-static void installUIApplicationHooks(void) {
-    Class uiApp = objc_getClass("UIApplication");
-    if(!uiApp) return;
-
-    SEL sel = @selector(canOpenURL:);
-    Method m = class_getClassMethod(uiApp, sel);
-    if(m) {
-        orig_UI_canOpenURL = (BOOL(*)(id,SEL,NSURL*))method_getImplementation(m);
-        method_setImplementation(m, (IMP)hooked_UI_canOpenURL);
-        NSLog(@"[Andromeda] UIApplication canOpenURL: hooked");
-    }
-}
-
-// ============================================================================
 // Main installation function
 // ============================================================================
 
 void andromeda_hook_DetectionBypass(void) {
-    NSLog(@"[Andromeda] DetectionBypass: Installing 7-vector bypass system...");
-
-    // Vector 1: NSFileManager (ObjC)
+    // C-level filesystem, sysctl, fork, linker and environment hooks each have
+    // a single owner elsewhere. NSFileManager is owned by Filesystem.x when
+    // Hook_Filesystem is enabled; install the runtime fallback only when the
+    // Filesystem ObjC hooks are disabled, so the two never overwrite each other.
+    if(andromeda_prefEnabled(@"Hook_Filesystem")) {
+        NSLog(@"[Andromeda] DetectionBypass: NSFileManager hooks owned by Filesystem module");
+        return;
+    }
+    NSLog(@"[Andromeda] DetectionBypass: Installing NSFileManager runtime fallback hooks...");
     installNSFileManagerHooks();
-
-    // Vector 3: canOpenURL (ObjC)
-    installUIApplicationHooks();
-
-    // Vector 4: fork/vfork (C)
-    MSHookFunction((void*)fork, (void*)hooked_fork, (void**)&orig_fork);
-    MSHookFunction((void*)vfork, (void*)hooked_vfork, (void**)&orig_vfork);
-    NSLog(@"[Andromeda] Vector 4 (fork) hooked");
-
-    // Vector 5: sysctl (C)
-    MSHookFunction((void*)sysctl, (void*)hooked_sysctl, (void**)&orig_sysctl);
-    NSLog(@"[Andromeda] Vector 5 (sysctl) hooked");
-
-    // Vector 6: dlopen/dlsym (C)
-    MSHookFunction((void*)dlopen, (void*)hooked_dlopen, (void**)&orig_dlopen);
-    MSHookFunction((void*)dlsym, (void*)hooked_dlsym, (void**)&orig_dlsym);
-    NSLog(@"[Andromeda] Vector 6 (dlopen/dlsym) hooked");
-
-    // Vector 7: getenv (C) — Frida/Substrate detection
-    MSHookFunction((void*)getenv, (void*)hooked_getenv, (void**)&orig_getenv);
-    NSLog(@"[Andromeda] Vector 7 (getenv) hooked");
-
-    NSLog(@"[Andromeda] DetectionBypass: All 7 vectors hooked successfully");
+    NSLog(@"[Andromeda] DetectionBypass: NSFileManager hooks installed");
 }

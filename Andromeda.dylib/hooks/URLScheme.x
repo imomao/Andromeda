@@ -56,7 +56,7 @@
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_URLScheme")) {
             %init;
         }
     } @catch(NSException *e) {}

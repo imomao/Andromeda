@@ -53,7 +53,7 @@ static NSArray* _andromedaDeviceProfiles(void) {
 
 - (void)loadOrGenerateSpoofProfile {
     @try {
-        NSDictionary* saved = [NSDictionary dictionaryWithContentsOfFile:@ANDROMEDA_PREFS];
+        NSDictionary* saved = AndromedaCopyPreferences();
         NSDictionary* profile = saved[@"Internal_DeviceProfile"];
         if([profile isKindOfClass:[NSDictionary class]] && [profile count] > 0) {
             _spoofProfile = profile;
@@ -63,11 +63,10 @@ static NSArray* _andromedaDeviceProfiles(void) {
 
         [self generateSpoofProfile];
 
-        NSMutableDictionary* prefs = [NSMutableDictionary dictionaryWithContentsOfFile:@ANDROMEDA_PREFS];
-        if(!prefs) prefs = [NSMutableDictionary dictionary];
-        prefs[@"Internal_DeviceProfile"] = _spoofProfile;
-        [prefs writeToFile:@ANDROMEDA_PREFS atomically:YES];
-        DLog(@"generated + persisted spoof profile");
+        if(!AndromedaSetPreference(@"Internal_DeviceProfile", _spoofProfile)) {
+            DLog(@"failed to persist spoof profile");
+        }
+        DLog(@"generated + spoof profile");
     } @catch(NSException *e) {
         [self generateSpoofProfile];
     }

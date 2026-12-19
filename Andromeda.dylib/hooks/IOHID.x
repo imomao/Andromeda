@@ -17,7 +17,7 @@
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_IOHID")) {
             %init;
         }
     } @catch(NSException *e) {}

@@ -94,10 +94,30 @@ static inline NSDictionary* andromeda_prefs(void) {
 static inline BOOL andromeda_prefEnabled(NSString* key) {
     @try {
         NSNumber* val = andromeda_prefs()[key];
-        if(!val) return YES;
+        if(!val || ![val isKindOfClass:[NSNumber class]]) return NO;
         return [val boolValue];
     } @catch(NSException *e) {
-        return YES;
+        return NO;
+    }
+}
+
+static inline BOOL andromeda_globalEnabled(void) {
+    @try {
+        NSNumber* val = andromeda_prefs()[@"Global_Enabled"];
+        if(!val || ![val isKindOfClass:[NSNumber class]]) return YES;
+        return [val boolValue];
+    } @catch(NSException *e) {
+        return NO;
+    }
+}
+
+static inline BOOL andromeda_autoPatchEnabled(void) {
+    @try {
+        NSNumber* val = andromeda_prefs()[@"AutoPatch_Enabled"];
+        if(!val || ![val isKindOfClass:[NSNumber class]]) return YES;
+        return [val boolValue];
+    } @catch(NSException *e) {
+        return NO;
     }
 }
 
@@ -143,6 +163,8 @@ static inline int andromeda_logLevel(void) {
 
 static inline BOOL andromeda_isProtectedProcess(void) {
     @try {
+        if(!andromeda_globalEnabled() || !andromeda_autoPatchEnabled()) return NO;
+
         NSString* bundleIdentifier = [[NSBundle mainBundle] bundleIdentifier];
         if(!bundleIdentifier) return NO;
         if([bundleIdentifier hasPrefix:@"com.apple"]) return NO;
@@ -178,6 +200,11 @@ static inline BOOL andromeda_isProtectedProcess(void) {
     } @catch(NSException *e) {
         return NO;
     }
+}
+
+// Used by the per-file Logos constructors that install Objective-C hooks.
+static inline BOOL andromeda_hookAllowed(NSString* key) {
+    return andromeda_isProtectedProcess() && andromeda_prefEnabled(key);
 }
 
 extern void andromeda_hook_Filesystem(void);

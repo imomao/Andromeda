@@ -5,6 +5,78 @@
 #import <sys/stat.h>
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
+#import "../vendor/apple/dyld_priv.h"
+
+static NSDictionary* AndromedaDefaultPreferences(void) {
+    return @{
+        @"Global_Enabled": @YES,
+        @"AutoPatch_Enabled": @YES,
+        @"Global_ApplyToAll": @NO,
+        @"Global_AutoRespring": @NO,
+        @"Global_NotifyOnChange": @NO,
+        @"Debug_Mode": @NO,
+        @"Log_Level": @"info",
+        @"Log_Hide": @NO,
+        @"Detection_Mode": @"spoof",
+        @"Adaptive_Mode": @NO,
+        @"Adaptive_Log": @YES,
+        @"Hook_DatingApps": @YES,
+        @"Hook_SocialApps": @YES,
+        @"Hook_DetectionBypass": @YES,
+        @"Hook_Filesystem": @YES,
+        @"Hook_Dyld": @YES,
+        @"Hook_AntiDebug": @YES,
+        @"Hook_DeviceCheck": @YES,
+        @"Hook_AppAttest": @YES,
+        @"Hook_Sandbox": @YES,
+        @"Hook_SymLookup": @YES,
+        @"Hook_URLScheme": @YES,
+        @"Hook_EnvVars": @YES,
+        @"Hook_MachBootstrap": @YES,
+        @"Hook_ObjCRuntime": @YES,
+        @"Hook_Syscall": @NO,
+        @"Hook_Behavioral": @YES,
+        @"Hook_UIImage": @YES,
+        @"Hook_ProcessHiding": @YES,
+        @"Hook_FridaBypass": @YES,
+        @"Hook_DynamicHooker": @NO,
+        @"Hook_HardwareFingerprint": @YES,
+        @"Hook_IOKit": @YES,
+        @"Hook_MobileGestalt": @YES,
+        @"Hook_NetworkInterface": @YES,
+        @"Hook_Sensors": @YES,
+        @"Hook_ProcFiles": @YES,
+        @"Hook_IOHID": @YES,
+        @"Strengths_DatingApps": @"maximum",
+        @"Strengths_SocialApps": @"high"
+    };
+}
+
+// A caller is considered a "tweak" only when its return address belongs to
+// Andromeda or a known tweak-injection library. Everything else (the app and
+// system frameworks acting for the app) is treated as an external caller and
+// is filtered normally. We deliberately do not hook any _dyld_* symbol: dyld
+// itself is used to resolve the containing image, with a re-entrancy guard as
+// a second line of defence.
+static BOOL AndromedaImageNameIsTweak(const char* name) {
+    if(!name) return NO;
+    return strstr(name, "Andromeda.dylib") != NULL
+        || strstr(name, "libsubstitute") != NULL
+        || strstr(name, "libsubstrate") != NULL
+        || strstr(name, "CydiaSubstrate") != NULL
+        || strstr(name, "SubstrateLoader") != NULL
+        || strstr(name, "SubstrateInserter") != NULL
+        || strstr(name, "substitute-loader") != NULL
+        || strstr(name, "ellekit") != NULL
+        || strstr(name, "libellekit") != NULL
+        || strstr(name, "libhooker") != NULL
+        || strstr(name, "TweakInject") != NULL
+        || strstr(name, "TweakLoader") != NULL
+        || strstr(name, "libinjector") != NULL
+        || strstr(name, "libblackjack") != NULL;
+}
+
+static _Thread_local int gAndromedaAddrDepth = 0;
 
 @implementation AndromedaCore {
     NSDictionary* _prefs;
@@ -86,34 +158,21 @@
 }
 
 - (void)loadPreferences {
-    _prefs = [NSDictionary dictionaryWithContentsOfFile:@ANDROMEDA_PREFS];
-    if(!_prefs) {
-        _prefs = @{
-            @"Global_Enabled": @YES,
-            @"Hook_Filesystem": @YES,
-            @"Hook_Dyld": @YES,
-            @"Hook_AntiDebug": @YES,
-            @"Hook_DeviceCheck": @YES,
-            @"Hook_AppAttest": @YES,
-            @"Hook_HardwareFingerprint": @YES,
-            @"Hook_IOKit": @YES,
-            @"Hook_Sandbox": @YES,
-            @"Hook_SymLookup": @YES,
-            @"Hook_URLScheme": @YES,
-            @"Hook_EnvVars": @YES,
-            @"Hook_MachBootstrap": @YES,
-            @"Hook_ObjCRuntime": @YES,
-            @"Hook_Syscall": @YES,
-            @"Hook_TweakClasses": @YES,
-            @"Hook_Behavioral": @YES,
-            @"Hook_VnodeBypass": @YES,
-            @"Hook_UIImage": @YES,
-            @"Adaptive_Mode": @NO,
-            @"Adaptive_Log": @YES,
-            @"Strengths_DatingApps": @"maximum",
-            @"Strengths_SocialApps": @"high"
-        };
+    NSMutableDictionary* prefs = [NSMutableDictionary dictionaryWithDictionary:AndromedaDefaultPreferences()];
+
+    // One-time migration from the old (non-rootless) direct plist path.
+    NSMutableDictionary* stored = AndromedaCopyPreferences();
+    if(stored.count == 0) {
+        NSDictionary* legacy = [NSDictionary dictionaryWithContentsOfFile:@ANDROMEDA_PREFS];
+        if(legacy.count > 0) {
+            [stored addEntriesFromDictionary:legacy];
+            AndromedaMergePreferences(legacy);
+        }
     }
+
+    // Stored values override defaults; unknown/future keys are preserved.
+    [prefs addEntriesFromDictionary:stored];
+    _prefs = [prefs copy];
 }
 
 - (BOOL)isPathRestricted:(NSString*)path {
@@ -156,44 +215,18 @@
 }
 
 - (BOOL)isAddrExternal:(const void*)addr {
-    if(!addr) return YES;
-    
-    intptr_t slide = 0;
-    const struct mach_header* mainHeader = NULL;
-    
-    for(uint32_t i = 0; i < _dyld_image_count(); i++) {
-        const char* name = _dyld_get_image_name(i);
-        const struct mach_header* hdr = _dyld_get_image_header(i);
-        if(name && strstr(name, [[self executablePath] UTF8String])) {
-            mainHeader = hdr;
-            slide = _dyld_get_image_vmaddr_slide(i);
-            break;
-        }
-    }
-    
-    if(!mainHeader) return YES;
-    
-    intptr_t addr_val = (intptr_t)addr - slide;
-    
-    if(addr_val >= (intptr_t)mainHeader && addr_val < ((intptr_t)mainHeader + 0x100000000)) {
-        return NO;
-    }
-    
-    uint32_t self_count = 0;
-    for(uint32_t i = 0; i < _dyld_image_count(); i++) {
-        const char* name = _dyld_get_image_name(i);
-        if(name && (strstr(name, "Andromeda.dylib") || strstr(name, "libsubstitute"))) {
-            const struct mach_header* hdr = _dyld_get_image_header(i);
-            intptr_t sl = _dyld_get_image_vmaddr_slide(i);
-            intptr_t a = (intptr_t)addr;
-            intptr_t h = (intptr_t)hdr + sl;
-            if(a >= h && a < h + 0x100000) {
-                self_count++;
-            }
-        }
-    }
-    
-    return self_count == 0;
+    if(!addr) return NO;
+    // Re-entrancy guard: never recurse if a hook itself ends up here.
+    if(gAndromedaAddrDepth > 0) return NO;
+    gAndromedaAddrDepth++;
+
+    // Despite the historical method name, callers use this through the
+    // isCallerTweak() macro: YES means "caller is Andromeda/a tweak engine".
+    const char* name = dyld_image_path_containing_address(addr);
+    BOOL isTweak = (name != NULL) && AndromedaImageNameIsTweak(name);
+
+    gAndromedaAddrDepth--;
+    return isTweak;
 }
 
 - (BOOL)shouldDisableTweakForApp:(NSString*)bundleId {

@@ -173,7 +173,7 @@
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_UIImage")) {
             %init;
         }
     } @catch(NSException *e) {}

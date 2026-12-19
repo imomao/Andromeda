@@ -1,5 +1,4 @@
 #import "hooks.h"
-#import <LocalAuthentication/LocalAuthentication.h>
 #import <DeviceCheck/DeviceCheck.h>
 
 @class DCAppAttestService;
@@ -37,21 +36,9 @@
 
 %end
 
-%hook LAContext
-
-- (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError**)error {
-    if(policy == LAPolicyDeviceOwnerAuthentication) {
-        if(error) *error = [NSError errorWithDomain:@"LAErrorDomain" code:-6 userInfo:nil];
-        return NO;
-    }
-    return %orig;
-}
-
-%end
-
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_AppAttest")) {
             %init;
         }
     } @catch(NSException *e) {}

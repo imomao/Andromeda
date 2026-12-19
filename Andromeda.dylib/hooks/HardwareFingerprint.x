@@ -91,7 +91,7 @@ static int hooked_uname(struct utsname* name) {
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_HardwareFingerprint")) {
             %init;
         }
     } @catch(NSException *e) {}

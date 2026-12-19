@@ -196,7 +196,7 @@
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_DeviceCheck")) {
             %init;
         }
     } @catch(NSException *e) {}

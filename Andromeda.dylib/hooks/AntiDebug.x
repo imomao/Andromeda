@@ -2,7 +2,6 @@
 
 static int (*orig_ptrace)(int, pid_t, caddr_t, int) = NULL;
 static int (*orig_csops)(pid_t, unsigned int, void*, size_t) = NULL;
-static int (*orig_sysctl)(int*, u_int, void*, size_t*, void*, size_t) = NULL;
 static int (*orig_sysctlbyname)(const char*, void*, size_t*, void*, size_t) = NULL;
 static pid_t (*orig_getppid)(void) = NULL;
 static int (*orig_fork)(void) = NULL;
@@ -34,18 +33,6 @@ static int hooked_csops(pid_t pid, unsigned int ops, void* useraddr, size_t user
         *flags &= ~CS_GET_TASK_ALLOW;
         *flags |= CS_VALID;
         *flags |= CS_PLATFORM_BINARY;
-    }
-    return result;
-}
-
-static int hooked_sysctl(int* name, u_int namelen, void* oldp, size_t* oldlenp, void* newp, size_t newlen) {
-    if(isCallerTweak()) return orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen);
-    int result = orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen);
-    if(result == 0 && oldp && oldlenp && namelen >= 4 && name[0] == CTL_KERN) {
-        if(name[1] == KERN_PROC && name[2] == KERN_PROC_PID && name[3] == getpid()) {
-            struct kinfo_proc* kp = (struct kinfo_proc*)oldp;
-            kp->kp_proc.p_flag &= ~P_TRACED;
-        }
     }
     return result;
 }
@@ -112,7 +99,6 @@ static kern_return_t hooked_task_info(task_t task, task_flavor_t flavor, task_in
 void andromeda_hook_AntiDebug(void) {
     MSHookFunction((void*)ptrace, (void*)hooked_ptrace, (void**)&orig_ptrace);
     MSHookFunction((void*)csops, (void*)hooked_csops, (void**)&orig_csops);
-    MSHookFunction((void*)sysctl, (void*)hooked_sysctl, (void**)&orig_sysctl);
     MSHookFunction((void*)sysctlbyname, (void*)hooked_sysctlbyname, (void**)&orig_sysctlbyname);
     MSHookFunction((void*)getppid, (void*)hooked_getppid, (void**)&orig_getppid);
     MSHookFunction((void*)fork, (void*)hooked_fork, (void**)&orig_fork);

@@ -120,7 +120,7 @@
 
 %ctor {
     @try {
-        if(andromeda_isProtectedProcess()) {
+        if(andromeda_hookAllowed(@"Hook_Behavioral")) {
             %init;
         }
     } @catch(NSException *e) {}

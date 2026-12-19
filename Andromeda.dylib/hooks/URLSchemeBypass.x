@@ -9,45 +9,6 @@
 // UIApplication canOpenURL — Bloquer les schemes jailbreak
 // ============================================================================
 
-static BOOL (*orig_UI_canOpenURL)(id, SEL, NSURL*) = NULL;
-
-static BOOL hooked_UI_canOpenURL(id self, SEL _cmd, NSURL* url) {
-    if(!isCallerTweak() && url) {
-        NSString* scheme = [[url scheme] lowercaseString];
-        if(!scheme) return orig_UI_canOpenURL(self, _cmd, url);
-
-        // Jailbreak URL schemes
-        if([scheme isEqualToString:@"cydia"]
-        || [scheme isEqualToString:@"sileo"]
-        || [scheme isEqualToString:@"zbra"]
-        || [scheme isEqualToString:@"apt"]
-        || [scheme isEqualToString:@"filza"]
-        || [scheme isEqualToString:@"icleaner"]
-        || [scheme isEqualToString:@"undecimus"]
-        || [scheme isEqualToString:@"newterm"]
-        || [scheme isEqualToString:@"mterminal"]
-        || [scheme isEqualToString:@"activator"]
-        || [scheme isEqualToString:@"ssh"]
-        || [scheme isEqualToString:@"santander"]
-        || [scheme isEqualToString:@"openssh"]
-        || [scheme isEqualToString:@"cydia+package"]
-        || [scheme isEqualToString:@"sileo+package"]
-        || [scheme isEqualToString:@"zbra+package"]
-        || [scheme isEqualToString:@"com+sileo"]
-        || [scheme isEqualToString:@"com+cydia"]) {
-            return NO;
-        }
-
-        NSArray* extraSchemes = andromeda_extraList(@"URL_ExtraSchemes");
-        for(NSString* s in extraSchemes) {
-            if([scheme isEqualToString:[s lowercaseString]]) {
-                return NO;
-            }
-        }
-    }
-    return orig_UI_canOpenURL(self, _cmd, url);
-}
-
 // ============================================================================
 // LSApplicationWorkspace — Filtrer les apps installées
 // ============================================================================
@@ -225,20 +186,17 @@ static BOOL hooked_UI_canOpenURL(id self, SEL _cmd, NSURL* url) {
 // Installation
 // ============================================================================
 
-void andromeda_hook_URLSchemeBypass_install(void) {
-    NSLog(@"[Andromeda] URLSchemeBypass: Installing URL scheme + workspace bypass...");
 
-    // canOpenURL hook (ObjC runtime)
-    Class uiApp = objc_getClass("UIApplication");
-    if(uiApp) {
-        SEL sel = @selector(canOpenURL:);
-        Method m = class_getClassMethod(uiApp, sel);
-        if(m) {
-            orig_UI_canOpenURL = (BOOL(*)(id,SEL,NSURL*))method_getImplementation(m);
-            method_setImplementation(m, (IMP)hooked_UI_canOpenURL);
-            NSLog(@"[Andromeda] URLSchemeBypass: UIApplication canOpenURL: hooked");
+%ctor {
+    @try {
+        if(andromeda_hookAllowed(@"Hook_URLScheme")) {
+            %init;
         }
-    }
+    } @catch(NSException *e) {}
+}
 
-    NSLog(@"[Andromeda] URLSchemeBypass: Installation complete");
+void andromeda_hook_URLSchemeBypass_install(void) {
+    // Objective-C hooks in this file are installed by the gated %ctor above.
+    // UIApplication canOpenURL: is owned by URLScheme.x (instance method).
+    NSLog(@"[Andromeda] URLSchemeBypass: ready (ObjC hooks installed via gated ctor)");
 }

@@ -35,14 +35,14 @@ static NSSet* InstalledBundleIds(void) {
 }
 
 static NSMutableDictionary* LoadPrefs(void) {
-    NSMutableDictionary* prefs = [NSMutableDictionary dictionaryWithContentsOfFile:@ANDROMEDA_PREFS];
-    if (!prefs) prefs = [NSMutableDictionary dictionary];
-    return prefs;
+    return AndromedaCopyPreferences();
 }
 
 static void SavePrefs(NSMutableDictionary* prefs) {
-    [prefs writeToFile:@ANDROMEDA_PREFS atomically:YES];
-    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.andromeda.bypass/settingsChanged"), NULL, NULL, YES);
+    if(!AndromedaReplacePreferences(prefs)) {
+        NSLog(@"[Andromeda] Failed to save preferences to com.andromeda.bypass");
+    }
+    AndromedaPostPreferencesChanged();
 }
 
 - (id)readPreferenceValue:(PSSpecifier*)specifier {

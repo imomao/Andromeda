@@ -7,9 +7,19 @@
 #import <Andromeda.h>
 
 static BOOL andromeda_hookEnabled(NSString* key) {
-    NSNumber* val = andromeda_prefs()[key];
-    if(!val) return YES;
-    return [val boolValue];
+    // Missing hook keys are treated as disabled; Core.m supplies explicit
+    // defaults for every known key.
+    return andromeda_prefEnabled(key);
+}
+
+static void andromeda_prefsChangedCallback(CFNotificationCenterRef center,
+                                           void* observer,
+                                           CFStringRef name,
+                                           const void* object,
+                                           CFDictionaryRef userInfo) {
+    @try {
+        [_andromeda loadPreferences];
+    } @catch(NSException *e) {}
 }
 
 static void andromeda_runHook(NSString* prefKey, void (^block)(void), NSString* name) {
@@ -21,9 +31,14 @@ static void andromeda_runHook(NSString* prefKey, void (^block)(void), NSString* 
 
 %ctor {
     @try {
-        [[NSNotificationCenter defaultCenter] addObserverForName:(__bridge NSNotificationName)CFSTR("com.andromeda.bypass/settingsChanged") object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification* note) {
-            @try { [_andromeda loadPreferences]; } @catch(NSException *e) {}
-        }];
+        // Settings posts a Darwin notification (not an NSNotification); observe
+        // the same center so preference changes are actually reloaded.
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL,
+                                        andromeda_prefsChangedCallback,
+                                        CFSTR("com.andromeda.bypass/settingsChanged"),
+                                        NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
 
         NSString* bundleIdentifier = [[NSBundle mainBundle] bundleIdentifier];
         if(!bundleIdentifier) return;
@@ -32,14 +47,12 @@ static void andromeda_runHook(NSString* prefKey, void (^block)(void), NSString* 
             return;
         }
 
-        NSNumber* globalEnabled = andromeda_prefs()[@"Global_Enabled"];
-        if(globalEnabled && ![globalEnabled boolValue]) {
+        if(!andromeda_globalEnabled()) {
             NSLog(@"[Andromeda] Skipping %@: Andromeda disabled in Settings (Global_Enabled=NO).", bundleIdentifier);
             return;
         }
 
-        NSNumber* autoPatch = andromeda_prefs()[@"AutoPatch_Enabled"];
-        if(autoPatch && ![autoPatch boolValue]) {
+        if(!andromeda_autoPatchEnabled()) {
             NSLog(@"[Andromeda] Skipping %@: Auto-Patch disabled in Settings.", bundleIdentifier);
             return;
         }
@@ -92,7 +105,9 @@ static void andromeda_runHook(NSString* prefKey, void (^block)(void), NSString* 
         } @catch(NSException *e) {}
 
         andromeda_runHook(@"Hook_DetectionBypass", ^{ andromeda_hook_DetectionBypass(); }, @"DetectionBypass");
-        andromeda_runHook(@"Hook_Filesystem", ^{ andromeda_hook_Filesystem(); }, @"Filesystem");
+        if(andromeda_prefEnabled(@"Hook_Filesystem") || andromeda_prefEnabled(@"Hook_ProcFiles")) {
+            @try { andromeda_hook_Filesystem(); } @catch(NSException *e) { NSLog(@"[Andromeda] Filesystem err: %@", e); }
+        }
         andromeda_runHook(@"Hook_Dyld", ^{ andromeda_hook_Dyld(); }, @"Dyld");
         andromeda_runHook(@"Hook_AntiDebug", ^{ andromeda_hook_AntiDebug(); }, @"AntiDebug");
         andromeda_runHook(@"Hook_DeviceCheck", ^{ andromeda_hook_DeviceCheck(); }, @"DeviceCheck");
@@ -109,13 +124,17 @@ static void andromeda_runHook(NSString* prefKey, void (^block)(void), NSString* 
         andromeda_runHook(@"Hook_MobileGestalt", ^{ andromeda_hook_MobileGestalt(); }, @"MobileGestalt");
         andromeda_runHook(@"Hook_NetworkInterface", ^{ andromeda_hook_NetworkInterface(); }, @"NetworkInterface");
         andromeda_runHook(@"Hook_Sensors", ^{ andromeda_hook_Sensors(); }, @"Sensors");
-        andromeda_runHook(@"Hook_ProcFiles", ^{ andromeda_hook_ProcFiles(); }, @"ProcFiles");
         andromeda_runHook(@"Hook_IOHID", ^{ andromeda_hook_IOHID(); }, @"IOHID");
 
-        andromeda_runHook(@"Hook_ProcessHiding", ^{ andromeda_hook_ProcessHiding(); }, @"ProcessHiding");
+        if(andromeda_prefEnabled(@"Hook_ProcessHiding") || andromeda_prefEnabled(@"Hook_AntiDebug")) {
+            @try { andromeda_hook_ProcessHiding(); } @catch(NSException *e) { NSLog(@"[Andromeda] ProcessHiding err: %@", e); }
+        }
         andromeda_runHook(@"Hook_FridaBypass", ^{ andromeda_hook_FridaBypass(); }, @"FridaBypass");
         andromeda_runHook(@"Hook_DynamicHooker", ^{ andromeda_hook_DynamicHooker(); }, @"DynamicHooker");
-        andromeda_runHook(@"Hook_AppAttest", ^{ andromeda_hook_AppAttestBypass_install(); }, @"AppAttestBypass");
+        andromeda_runHook(@"Hook_AppAttest", ^{
+            andromeda_hook_AppAttest();
+            andromeda_hook_AppAttestBypass_install();
+        }, @"AppAttestBypass");
         andromeda_runHook(@"Hook_URLScheme", ^{ andromeda_hook_URLSchemeBypass_install(); }, @"URLSchemeBypass");
 
         if(isDating && andromeda_hookEnabled(@"Hook_DatingApps")) {
