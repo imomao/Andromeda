@@ -90,11 +90,17 @@ static int hooked_uname(struct utsname* name) {
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor HardwareFingerprint: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_HardwareFingerprint")) {
             %init;
+            NSLog(@"[Andromeda] ctor HardwareFingerprint: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor HardwareFingerprint: skipped (Hook_HardwareFingerprint disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor HardwareFingerprint error: %@", e);
+    }
 }
 
 void andromeda_hook_HardwareFingerprint(void) {

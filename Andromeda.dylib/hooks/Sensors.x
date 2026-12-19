@@ -49,11 +49,17 @@
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor Sensors: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_Sensors")) {
             %init;
+            NSLog(@"[Andromeda] ctor Sensors: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor Sensors: skipped (Hook_Sensors disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor Sensors error: %@", e);
+    }
 }
 
 void andromeda_hook_Sensors(void) {}

@@ -15,9 +15,94 @@
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <dlfcn.h>
+
+// Sandboxed apps (and Settings) otherwise read/write preferences from their own
+// container instead of /var/mobile/Library/Preferences. Cephei's HBPreferences
+// avoids this by calling the private CoreFoundation *WithContainer APIs with
+// kCFPreferencesNoContainer. Resolve them dynamically so we do not need private
+// SDK headers and still link on every iOS version.
+typedef CFPropertyListRef (*AndromedaCFPrefCopyValueWithContainerFn)(CFStringRef key, CFStringRef applicationID, CFStringRef userName, CFStringRef hostName, CFStringRef containerPath);
+typedef void (*AndromedaCFPrefSetValueWithContainerFn)(CFStringRef key, CFPropertyListRef value, CFStringRef applicationID, CFStringRef userName, CFStringRef hostName, CFStringRef containerPath);
+typedef CFArrayRef (*AndromedaCFPrefCopyKeyListWithContainerFn)(CFStringRef applicationID, CFStringRef userName, CFStringRef hostName, CFStringRef containerPath);
+typedef CFDictionaryRef (*AndromedaCFPrefCopyMultipleWithContainerFn)(CFArrayRef keysToFetch, CFStringRef applicationID, CFStringRef userName, CFStringRef hostName, CFStringRef containerPath);
+typedef Boolean (*AndromedaCFPrefSynchronizeWithContainerFn)(CFStringRef applicationID, CFStringRef userName, CFStringRef hostName, CFStringRef containerPath);
+
+static inline void* AndromedaCFLookup(const char* symbol) {
+    static void* cfHandle = NULL;
+    if(!cfHandle) {
+        cfHandle = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
+    }
+    void* sym = dlsym(cfHandle ? cfHandle : RTLD_DEFAULT, symbol);
+    if(!sym) sym = dlsym(RTLD_DEFAULT, symbol);
+    return sym;
+}
+
+static inline CFStringRef AndromedaPrefsUser(void) {
+    // App processes and cfprefsd both run as mobile.
+    return CFSTR("mobile");
+}
+
+static inline CFStringRef AndromedaPrefsNoContainer(void) {
+    // Private CoreFoundation sentinel: use the user's global Preferences dir
+    // instead of the calling process' sandbox container.
+    return CFSTR("kCFPreferencesNoContainer");
+}
+
+static inline AndromedaCFPrefCopyValueWithContainerFn AndromedaCopyValueWC(void) {
+    static AndromedaCFPrefCopyValueWithContainerFn fn = NULL;
+    if(!fn) fn = (AndromedaCFPrefCopyValueWithContainerFn)AndromedaCFLookup("_CFPreferencesCopyValueWithContainer");
+    return fn;
+}
+
+static inline AndromedaCFPrefSetValueWithContainerFn AndromedaSetValueWC(void) {
+    static AndromedaCFPrefSetValueWithContainerFn fn = NULL;
+    if(!fn) fn = (AndromedaCFPrefSetValueWithContainerFn)AndromedaCFLookup("_CFPreferencesSetValueWithContainer");
+    return fn;
+}
+
+static inline AndromedaCFPrefCopyKeyListWithContainerFn AndromedaCopyKeyListWC(void) {
+    static AndromedaCFPrefCopyKeyListWithContainerFn fn = NULL;
+    if(!fn) fn = (AndromedaCFPrefCopyKeyListWithContainerFn)AndromedaCFLookup("_CFPreferencesCopyKeyListWithContainer");
+    return fn;
+}
+
+static inline AndromedaCFPrefCopyMultipleWithContainerFn AndromedaCopyMultipleWC(void) {
+    static AndromedaCFPrefCopyMultipleWithContainerFn fn = NULL;
+    if(!fn) fn = (AndromedaCFPrefCopyMultipleWithContainerFn)AndromedaCFLookup("_CFPreferencesCopyMultipleWithContainer");
+    return fn;
+}
+
+static inline AndromedaCFPrefSynchronizeWithContainerFn AndromedaSynchronizeWC(void) {
+    static AndromedaCFPrefSynchronizeWithContainerFn fn = NULL;
+    if(!fn) fn = (AndromedaCFPrefSynchronizeWithContainerFn)AndromedaCFLookup("_CFPreferencesSynchronizeWithContainer");
+    return fn;
+}
+
+static inline BOOL AndromedaSynchronizeDomain(void) {
+    AndromedaCFPrefSynchronizeWithContainerFn syncWC = AndromedaSynchronizeWC();
+    if(syncWC) {
+        return syncWC(CFSTR("com.andromeda.bypass"), AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer()) ? YES : NO;
+    }
+    return YES;
+}
 
 static inline NSMutableDictionary* AndromedaCopyPreferences(void) {
     CFStringRef domain = CFSTR("com.andromeda.bypass");
+    AndromedaCFPrefCopyKeyListWithContainerFn copyKeyListWC = AndromedaCopyKeyListWC();
+    AndromedaCFPrefCopyMultipleWithContainerFn copyMultipleWC = AndromedaCopyMultipleWC();
+
+    if(copyKeyListWC && copyMultipleWC) {
+        CFArrayRef keys = copyKeyListWC(domain, AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer());
+        if(!keys) return [NSMutableDictionary dictionary];
+        CFDictionaryRef prefs = copyMultipleWC(keys, domain, AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer());
+        CFRelease(keys);
+        if(!prefs) return [NSMutableDictionary dictionary];
+        NSDictionary* result = (__bridge_transfer NSDictionary*)prefs;
+        return result ? [result mutableCopy] : [NSMutableDictionary dictionary];
+    }
+
+    // Fallback for environments where the private APIs are unavailable.
     CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     NSDictionary* prefs = (__bridge_transfer NSDictionary*)CFPreferencesCopyMultiple(
         NULL, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
@@ -29,6 +114,32 @@ static inline NSMutableDictionary* AndromedaCopyPreferences(void) {
 static inline BOOL AndromedaReplacePreferences(NSDictionary* prefs) {
     if(!prefs) return NO;
     CFStringRef domain = CFSTR("com.andromeda.bypass");
+    AndromedaCFPrefSetValueWithContainerFn setValueWC = AndromedaSetValueWC();
+    AndromedaCFPrefCopyKeyListWithContainerFn copyKeyListWC = AndromedaCopyKeyListWC();
+    if(setValueWC) {
+        if(copyKeyListWC) {
+            CFArrayRef existing = copyKeyListWC(domain, AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer());
+            if(existing) {
+                NSArray* existingKeys = (__bridge NSArray*)existing;
+                for(NSString* key in existingKeys) {
+                    if(!prefs[key]) {
+                        // NULL value removes the key from the domain.
+                        setValueWC((__bridge CFStringRef)key, NULL, domain, AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer());
+                    }
+                }
+                CFRelease(existing);
+            }
+        }
+        for(NSString* key in prefs) {
+            id value = prefs[key];
+            if(value) {
+                setValueWC((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value,
+                           domain, AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer());
+            }
+        }
+        return AndromedaSynchronizeDomain();
+    }
+
     NSArray* existing = (__bridge_transfer NSArray*)CFPreferencesCopyKeyList(
         domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     NSMutableArray* toRemove = [NSMutableArray array];
@@ -44,21 +155,36 @@ static inline BOOL AndromedaReplacePreferences(NSDictionary* prefs) {
 // Merge keys into the stored domain without deleting unrelated keys.
 static inline BOOL AndromedaMergePreferences(NSDictionary* prefs) {
     if(!prefs) return NO;
+    CFStringRef domain = CFSTR("com.andromeda.bypass");
+    AndromedaCFPrefSetValueWithContainerFn setValueWC = AndromedaSetValueWC();
+    if(setValueWC) {
+        for(NSString* key in prefs) {
+            id value = prefs[key];
+            if(value) {
+                setValueWC((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value,
+                           domain, AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer());
+            }
+        }
+        return AndromedaSynchronizeDomain();
+    }
     CFPreferencesSetMultiple((__bridge CFDictionaryRef)prefs, NULL,
-                             CFSTR("com.andromeda.bypass"),
-                             kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-    return CFPreferencesSynchronize(CFSTR("com.andromeda.bypass"),
-                                    kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+                             domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    return CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
 }
 
 static inline BOOL AndromedaSetPreference(NSString* key, id value) {
     if(!key || !value) return NO;
+    CFStringRef domain = CFSTR("com.andromeda.bypass");
+    AndromedaCFPrefSetValueWithContainerFn setValueWC = AndromedaSetValueWC();
+    if(setValueWC) {
+        setValueWC((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value,
+                   domain, AndromedaPrefsUser(), kCFPreferencesAnyHost, AndromedaPrefsNoContainer());
+        return AndromedaSynchronizeDomain();
+    }
     CFPreferencesSetValue((__bridge CFStringRef)key,
                           (__bridge CFPropertyListRef)value,
-                          CFSTR("com.andromeda.bypass"),
-                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-    return CFPreferencesSynchronize(CFSTR("com.andromeda.bypass"),
-                                    kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+                          domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    return CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
 }
 
 static inline void AndromedaPostPreferencesChanged(void) {

@@ -4,29 +4,49 @@
 #import <dlfcn.h>
 #import "../common.h"
 
+static NSArray* _AndromedaBuiltinDeviceProfiles(void) {
+    return @[
+        @{ @"model": @"iPhone14,2", @"productType": @"iPhone14,2", @"osVersion": @"18.4.1", @"buildVersion": @"22E240", @"resolution": @"1170x2532" },
+        @{ @"model": @"iPhone14,3", @"productType": @"iPhone14,3", @"osVersion": @"18.4.1", @"buildVersion": @"22E240", @"resolution": @"1284x2778" },
+        @{ @"model": @"iPhone15,2", @"productType": @"iPhone15,2", @"osVersion": @"18.5", @"buildVersion": @"22F76", @"resolution": @"1290x2796" },
+        @{ @"model": @"iPhone15,3", @"productType": @"iPhone15,3", @"osVersion": @"18.5", @"buildVersion": @"22F76", @"resolution": @"1290x2796" },
+        @{ @"model": @"iPhone16,1", @"productType": @"iPhone16,1", @"osVersion": @"18.3.1", @"buildVersion": @"22D63", @"resolution": @"1179x2556" }
+    ];
+}
+
 static NSArray* _andromedaDeviceProfiles(void) {
     static NSArray* s_profiles = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static BOOL loading = NO;
+
+    // The NSData read below is hooked when Hook_UIImage is installed, and those
+    // hooks consult DeviceFingerprintSpoofer. Never dispatch_once-block or
+    // recurse into this loader; returning the built-in profiles while loading
+    // keeps every getter usable.
+    @synchronized([DeviceFingerprintSpoofer class]) {
+        if(s_profiles) return s_profiles;
+        if(loading) return _AndromedaBuiltinDeviceProfiles();
+        loading = YES;
+    }
+
+    NSArray* loaded = nil;
+    @try {
         NSString* path = @"/var/jb/Library/Andromeda/deviceProfiles.json";
         NSData* data = [NSData dataWithContentsOfFile:path];
         if(data) {
             id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
             if([obj isKindOfClass:[NSArray class]] && [obj count] > 0) {
-                s_profiles = obj;
+                loaded = obj;
             }
         }
-        if(!s_profiles) {
-            s_profiles = @[
-                @{ @"model": @"iPhone14,2", @"productType": @"iPhone14,2", @"osVersion": @"18.4.1", @"buildVersion": @"22E240", @"resolution": @"1170x2532" },
-                @{ @"model": @"iPhone14,3", @"productType": @"iPhone14,3", @"osVersion": @"18.4.1", @"buildVersion": @"22E240", @"resolution": @"1284x2778" },
-                @{ @"model": @"iPhone15,2", @"productType": @"iPhone15,2", @"osVersion": @"18.5", @"buildVersion": @"22F76", @"resolution": @"1290x2796" },
-                @{ @"model": @"iPhone15,3", @"productType": @"iPhone15,3", @"osVersion": @"18.5", @"buildVersion": @"22F76", @"resolution": @"1290x2796" },
-                @{ @"model": @"iPhone16,1", @"productType": @"iPhone16,1", @"osVersion": @"18.3.1", @"buildVersion": @"22D63", @"resolution": @"1179x2556" }
-            ];
-        }
-    });
-    return s_profiles;
+    } @catch(NSException *e) {
+        loaded = nil;
+    }
+
+    @synchronized([DeviceFingerprintSpoofer class]) {
+        s_profiles = loaded ?: _AndromedaBuiltinDeviceProfiles();
+        loading = NO;
+        return s_profiles;
+    }
 }
 
 @implementation DeviceFingerprintSpoofer {
@@ -36,11 +56,15 @@ static NSArray* _andromedaDeviceProfiles(void) {
 
 + (instancetype)sharedInstance {
     static DeviceFingerprintSpoofer* instance = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        instance = [[DeviceFingerprintSpoofer alloc] init];
-    });
-    return instance;
+    // Avoid dispatch_once re-entrancy: init reads preferences/profiles through
+    // Foundation, which can invoke installed hooks that call _spoofer.
+    @synchronized(self) {
+        if(!instance) {
+            instance = [DeviceFingerprintSpoofer alloc];
+            instance = [instance init];
+        }
+        return instance;
+    }
 }
 
 - (instancetype)init {

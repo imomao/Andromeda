@@ -55,11 +55,17 @@
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor URLScheme: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_URLScheme")) {
             %init;
+            NSLog(@"[Andromeda] ctor URLScheme: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor URLScheme: skipped (Hook_URLScheme disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor URLScheme error: %@", e);
+    }
 }
 
 void andromeda_hook_URLScheme(void) {}

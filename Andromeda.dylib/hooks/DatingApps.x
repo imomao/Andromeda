@@ -479,13 +479,13 @@ void andromeda_hook_DatingApps(void) {
     if([bid isEqualToString:@"com.cardify.tinder"]) {
         %init(andromeda_tinder);
     }
-    else if([bid isEqualToString:@"com.bumble.app"]) {
+    else if([bid isEqualToString:@"com.bumble.app"] || [bid isEqualToString:@"com.moxco.bumble"]) {
         %init(andromeda_bumble);
     }
-    else if([bid isEqualToString:@"co.hily.app"]) {
+    else if([bid isEqualToString:@"co.hily.app"] || [bid isEqualToString:@"com.hily.ios"]) {
         %init(andromeda_hily);
     }
-    else if([bid isEqualToString:@"com.badoo.badoo"]) {
+    else if([bid isEqualToString:@"com.badoo.badoo"] || [bid isEqualToString:@"com.badoo.Badoo"]) {
         %init(andromeda_badoo);
     }
     else if([bid isEqualToString:@"com.ftw-and-co.fruitz"]) {
@@ -494,7 +494,7 @@ void andromeda_hook_DatingApps(void) {
     else if([bid isEqualToString:@"com.feels.Feels"]) {
         %init(andromeda_feels);
     }
-    else if([bid isEqualToString:@"co.hinge.app"]) {
+    else if([bid isEqualToString:@"co.hinge.app"] || [bid isEqualToString:@"co.hinge.mobile.ios"]) {
         %init(andromeda_hinge);
     }
     else if([bid isEqualToString:@"com.grindrapp.ios"]) {
@@ -509,13 +509,13 @@ void andromeda_hook_DatingApps(void) {
     else if([bid isEqualToString:@"com.meetic.meetic"]) {
         %init(andromeda_meetic);
     }
-    else if([bid isEqualToString:@"com.match.Match"]) {
+    else if([bid isEqualToString:@"com.match.Match"] || [bid isEqualToString:@"com.match.match.com"]) {
         %init(andromeda_match);
     }
-    else if([bid isEqualToString:@"com.pof.pof"]) {
+    else if([bid isEqualToString:@"com.pof.pof"] || [bid isEqualToString:@"com.pof.mobileapp.iphone"]) {
         %init(andromeda_pof);
     }
-    else if([bid isEqualToString:@"com.eharmony.eharmony"]) {
+    else if([bid isEqualToString:@"com.eharmony.eharmony"] || [bid isEqualToString:@"com.eharmony.singles.SinglesRelease"]) {
         %init(andromeda_eharmony);
     }
     else if([bid isEqualToString:@"com.zoosk.zoosk"]) {

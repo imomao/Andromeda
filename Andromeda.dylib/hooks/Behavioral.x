@@ -119,11 +119,17 @@
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor Behavioral: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_Behavioral")) {
             %init;
+            NSLog(@"[Andromeda] ctor Behavioral: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor Behavioral: skipped (Hook_Behavioral disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor Behavioral error: %@", e);
+    }
 }
 
 void andromeda_hook_Behavioral(void) {}

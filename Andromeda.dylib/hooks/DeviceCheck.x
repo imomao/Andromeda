@@ -195,11 +195,17 @@
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor DeviceCheck: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_DeviceCheck")) {
             %init;
+            NSLog(@"[Andromeda] ctor DeviceCheck: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor DeviceCheck: skipped (Hook_DeviceCheck disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor DeviceCheck error: %@", e);
+    }
 }
 
 void andromeda_hook_DeviceCheck(void) {}

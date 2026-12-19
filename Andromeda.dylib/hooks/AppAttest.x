@@ -37,11 +37,17 @@
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor AppAttest: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_AppAttest")) {
             %init;
+            NSLog(@"[Andromeda] ctor AppAttest: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor AppAttest: skipped (Hook_AppAttest disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor AppAttest error: %@", e);
+    }
 }
 
 static void* (*orig_SecTaskCopyValueForEntitlement)(void*, void*, void*, void*) = NULL;

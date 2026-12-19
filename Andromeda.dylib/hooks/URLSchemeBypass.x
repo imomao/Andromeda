@@ -188,11 +188,17 @@
 
 
 %ctor {
+    NSLog(@"[Andromeda] ctor URLSchemeBypass: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_URLScheme")) {
             %init;
+            NSLog(@"[Andromeda] ctor URLSchemeBypass: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor URLSchemeBypass: skipped (Hook_URLScheme disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor URLSchemeBypass error: %@", e);
+    }
 }
 
 void andromeda_hook_URLSchemeBypass_install(void) {

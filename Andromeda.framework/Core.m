@@ -86,11 +86,17 @@ static _Thread_local int gAndromedaAddrDepth = 0;
 
 + (instancetype)sharedInstance {
     static AndromedaCore* instance = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        instance = [[AndromedaCore alloc] init];
-    });
-    return instance;
+    // Do not use dispatch_once: init loads preferences through Foundation, and
+    // if a hook re-enters sharedInstance on this thread dispatch_once would
+    // deadlock. Publishing the object before init also lets installed hooks
+    // call back into sharedInstance safely while preferences are loading.
+    @synchronized(self) {
+        if(!instance) {
+            instance = [AndromedaCore alloc];
+            instance = [instance init];
+        }
+        return instance;
+    }
 }
 
 - (instancetype)init {

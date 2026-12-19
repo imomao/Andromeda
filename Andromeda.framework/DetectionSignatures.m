@@ -4,8 +4,19 @@
 
 + (NSDictionary*)_externalDB {
     static NSDictionary* db = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static BOOL loaded = NO;
+    static BOOL loading = NO;
+
+    // The file read below goes through NSData, which is itself hooked when
+    // Hook_UIImage is enabled. Those hooks consult DetectionSignatures, so a
+    // re-entrant call must never block on (or recursively enter) the loader.
+    @synchronized(self) {
+        if(loaded || loading) return db;
+        loading = YES;
+    }
+
+    NSDictionary* result = nil;
+    @try {
         NSArray* paths = @[
             @"/var/jb/Library/Andromeda/signatures.json",
             @"/Library/Andromeda/signatures.json"
@@ -15,12 +26,20 @@
             if(data) {
                 id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
                 if([obj isKindOfClass:[NSDictionary class]]) {
-                    db = obj;
+                    result = obj;
                     break;
                 }
             }
         }
-    });
+    } @catch(NSException *e) {
+        result = nil;
+    }
+
+    @synchronized(self) {
+        db = result;
+        loaded = YES;
+        loading = NO;
+    }
     return db;
 }
 
@@ -462,15 +481,22 @@
         @"tinder": @[
             @"com.cardify.tinder",
             @"co.hinge.app",
+            @"co.hinge.mobile.ios",
             @"com.bumble.app",
+            @"com.moxco.bumble",
             @"co.hily.app",
+            @"com.hily.ios",
             @"com.badoo.badoo",
+            @"com.badoo.Badoo",
             @"com.ftw-and-co.fruitz",
             @"com.feels.Feels",
             @"com.happn.happn",
             @"com.match.Match",
+            @"com.match.match.com",
             @"com.pof.pof",
+            @"com.pof.mobileapp.iphone",
             @"com.eharmony.eharmony",
+            @"com.eharmony.singles.SinglesRelease",
             @"com.okcupid.okcupid",
             @"com.zoosk.zoosk",
             @"com.lex.lex",
@@ -490,13 +516,16 @@
         ],
         @"bumble": @[
             @"com.bumble.app",
+            @"com.moxco.bumble",
             @"com.bumble.bff"
         ],
         @"badoo": @[
-            @"com.badoo.badoo"
+            @"com.badoo.badoo",
+            @"com.badoo.Badoo"
         ],
         @"hily": @[
-            @"co.hily.app"
+            @"co.hily.app",
+            @"com.hily.ios"
         ],
         @"fruitz": @[
             @"com.ftw-and-co.fruitz"
@@ -505,7 +534,8 @@
             @"com.feels.Feels"
         ],
         @"hinge": @[
-            @"co.hinge.app"
+            @"co.hinge.app",
+            @"co.hinge.mobile.ios"
         ],
         @"happn": @[
             @"com.happn.happn"
@@ -514,10 +544,16 @@
             @"com.okcupid.okcupid"
         ],
         @"pof": @[
-            @"com.pof.pof"
+            @"com.pof.pof",
+            @"com.pof.mobileapp.iphone"
         ],
         @"match": @[
-            @"com.match.Match"
+            @"com.match.Match",
+            @"com.match.match.com"
+        ],
+        @"eharmony": @[
+            @"com.eharmony.eharmony",
+            @"com.eharmony.singles.SinglesRelease"
         ],
         @"meetic": @[
             @"com.meetic.meetic"
@@ -629,6 +665,10 @@
             @"HLYSecurityManager", @"HLYDeviceIntegrity", @"HLYAppIntegrityCheck",
             @"HLYRuntimeSecurity", @"HLYFingerprintManager", @"HLYTrustEvaluator"
         ],
+        @"com.hily.ios": @[
+            @"HLYSecurityManager", @"HLYDeviceIntegrity", @"HLYAppIntegrityCheck",
+            @"HLYRuntimeSecurity", @"HLYFingerprintManager", @"HLYTrustEvaluator"
+        ],
         @"com.cardify.tinder": @[
             @"TNDRSecurityManager", @"TNDRDeviceIntegrity", @"TNDRAppIntegrity",
             @"TNDRUser", @"TNDRDeletionDetector", @"TNDRMetaManager",
@@ -638,7 +678,15 @@
             @"BMBLSecurityManager", @"BMBLDeviceChecker", @"BMBLIntegrityCheck",
             @"BMBLAccountManager", @"IOSSecuritySuite"
         ],
+        @"com.moxco.bumble": @[
+            @"BMBLSecurityManager", @"BMBLDeviceChecker", @"BMBLIntegrityCheck",
+            @"BMBLAccountManager", @"IOSSecuritySuite"
+        ],
         @"com.badoo.badoo": @[
+            @"BDODeviceInfo", @"BDOSecurity", @"BDOIntegrityCheck",
+            @"IOSSecuritySuite"
+        ],
+        @"com.badoo.Badoo": @[
             @"BDODeviceInfo", @"BDOSecurity", @"BDOIntegrityCheck",
             @"IOSSecuritySuite"
         ],
@@ -671,8 +719,20 @@
         @"com.match.Match": @[
             @"MatchSecurityManager"
         ],
+        @"com.match.match.com": @[
+            @"MatchSecurityManager"
+        ],
         @"com.pof.pof": @[
             @"POFSecurityManager"
+        ],
+        @"com.pof.mobileapp.iphone": @[
+            @"POFSecurityManager"
+        ],
+        @"com.eharmony.eharmony": @[
+            @"EHSecurityManager", @"EHDeviceCheck", @"EHIntegrityManager"
+        ],
+        @"com.eharmony.singles.SinglesRelease": @[
+            @"EHSecurityManager", @"EHDeviceCheck", @"EHIntegrityManager"
         ],
         @"com.grindrapp.ios": @[
             @"GRDRSecurityManager"
@@ -681,6 +741,9 @@
             @"MTCSecurityManager"
         ],
         @"co.hinge.app": @[
+            @"HNGDeviceCheck", @"HNGSecurityIntegration"
+        ],
+        @"co.hinge.mobile.ios": @[
             @"HNGDeviceCheck", @"HNGSecurityIntegration"
         ],
         @"com.zhiliaoapp.musically": @[
@@ -803,6 +866,17 @@
                 @"mobilegestalt", @"networkinterface"
             ]
         },
+        @"com.hily.ios": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"iohid",
+                @"mobilegestalt", @"networkinterface"
+            ]
+        },
         @"com.cardify.tinder": @{
             @"level": @"maximum",
             @"hooks": @[
@@ -825,7 +899,29 @@
                 @"processhiding", @"fridabypass"
             ]
         },
+        @"co.hinge.mobile.ios": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"mobilegestalt",
+                @"processhiding", @"fridabypass"
+            ]
+        },
         @"com.bumble.app": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"mobilegestalt",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.moxco.bumble": @{
             @"level": @"maximum",
             @"hooks": @[
                 @"filesystem", @"dyld", @"antidebug", @"devicecheck",
@@ -843,6 +939,82 @@
                 @"appattest", @"hardwarefprint", @"sandbox",
                 @"urlscheme", @"envvars", @"tweakclasses",
                 @"behavioral", @"vnodebypass", @"uiimage",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.badoo.Badoo": @{
+            @"level": @"high",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"sandbox",
+                @"urlscheme", @"envvars", @"tweakclasses",
+                @"behavioral", @"vnodebypass", @"uiimage",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.match.Match": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"mobilegestalt",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.match.match.com": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"mobilegestalt",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.pof.pof": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"mobilegestalt",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.pof.mobileapp.iphone": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"mobilegestalt",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.eharmony.eharmony": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"mobilegestalt",
+                @"processhiding", @"fridabypass"
+            ]
+        },
+        @"com.eharmony.singles.SinglesRelease": @{
+            @"level": @"maximum",
+            @"hooks": @[
+                @"filesystem", @"dyld", @"antidebug", @"devicecheck",
+                @"appattest", @"hardwarefprint", @"iokit", @"sandbox",
+                @"symlookup", @"urlscheme", @"envvars", @"machbootstrap",
+                @"objcruntime", @"syscall", @"tweakclasses", @"behavioral",
+                @"vnodebypass", @"uiimage", @"sensors", @"mobilegestalt",
                 @"processhiding", @"fridabypass"
             ]
         },

@@ -875,9 +875,15 @@ void andromeda_hook_Filesystem(void) {
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor Filesystem: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_Filesystem")) {
             %init;
+            NSLog(@"[Andromeda] ctor Filesystem: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor Filesystem: skipped (Hook_Filesystem disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor Filesystem error: %@", e);
+    }
 }

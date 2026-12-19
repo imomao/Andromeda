@@ -185,11 +185,17 @@ static int hooked_dladdr(const void* addr, Dl_info* info) {
 %end
 
 %ctor {
+    NSLog(@"[Andromeda] ctor Dyld: begin");
     @try {
         if(andromeda_hookAllowed(@"Hook_Dyld")) {
             %init;
+            NSLog(@"[Andromeda] ctor Dyld: hooks installed");
+        } else {
+            NSLog(@"[Andromeda] ctor Dyld: skipped (Hook_Dyld disabled or app not protected)");
         }
-    } @catch(NSException *e) {}
+    } @catch(NSException *e) {
+        NSLog(@"[Andromeda] ctor Dyld error: %@", e);
+    }
 }
 
 // Sole owner of the libdyld/libSystem dynamic-linker hooks. The unsafe
